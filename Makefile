@@ -1,4 +1,4 @@
-.PHONY: help up down build logs ps db-up be-install be-migrate be-dev be-worker be-test be-lint fe-install fe-dev fe-build fe-lint clean
+.PHONY: help up down build logs ps db-up be-install be-rust be-migrate be-dev be-worker be-test be-lint fe-install fe-dev fe-build fe-lint clean
 
 ifeq ($(OS),Windows_NT)
     DETECTED_OS := Windows
@@ -20,7 +20,9 @@ help:
 	@echo "  make logs        Follow container logs"
 	@echo ""
 	@echo "Backend (uv / Python 3.14t no-GIL):"
-	@echo "  make be-install  Install BE dependencies via uv into be/envs"
+	@echo "  make be-install  Full BE setup: .env + be/envs (uv) + deps + build Rust nmf_rs"
+	@echo "                   (add RUST=0 to skip Rust, TOOL=venv|conda to change tool)"
+	@echo "  make be-rust     Rebuild Rust nmf_rs into be/envs (after editing be/rust)"
 	@echo "  make be-migrate  Run Alembic migrations (includes pgvector extension)"
 	@echo "  make be-dev      Run FastAPI dev server on :8000"
 	@echo "  make be-worker   Run Celery background worker"
@@ -52,7 +54,10 @@ ps:
 	docker compose ps
 
 be-install:
-	$(MAKE) -C be install-uv
+	$(MAKE) -C be install
+
+be-rust:
+	$(MAKE) -C be rust-build
 
 be-migrate:
 	$(MAKE) -C be migrate
