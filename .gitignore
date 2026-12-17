@@ -110,6 +110,20 @@ redis_data/
 *.db
 
 # =========================
+# Rust / PyO3 extension (cargo, maturin)
+# =========================
+# Cargo build output in any crate (e.g. be/rust/nmf_rs/target/)
+target/
+# rustfmt backups
+**/*.rs.bk
+# Debug symbols (Windows MSVC)
+*.pdb
+# Compiled Python extensions on Windows / macOS (*.so is ignored above)
+*.pyd
+*.dylib
+# Keep Cargo.lock committed: it pins dependency versions for reproducible builds
+
+# =========================
 # IDE & OS
 # =========================
 .vscode/
@@ -119,3 +133,4 @@ redis_data/
 *~
 .DS_Store
 Thumbs.db
+
