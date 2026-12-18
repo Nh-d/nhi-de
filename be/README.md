@@ -67,7 +67,7 @@ Chỉnh sửa các key trong `.env` nếu cần dùng Google Search & LLM:
 - `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_POOL_TIMEOUT`, `DB_POOL_RECYCLE`, `DB_POOL_PRE_PING`, `DB_WORKER_POOL_SIZE`, `DB_WORKER_MAX_OVERFLOW`: Tham số connection pooling cho FastAPI và Celery worker.
 - `REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`: Kết nối Redis.
 - `SERPER_API_KEY`: API Key của Serper.dev cho luồng thu thập Google Search.
-- `GEMINI_API_KEY` hoặc `OPENAI_API_KEY` & `LLM_PROVIDER`: Cấu hình LLM tổng hợp báo cáo.
+- `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`: Cấu hình LLM tổng hợp báo cáo qua OpenAI SDK (dùng được cho cả Gemini với `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, OpenAI với `https://api.openai.com/v1`, hoặc Ollama/vLLM).
 
 ---
 

@@ -35,13 +35,11 @@ class Settings(BaseSettings):
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"
 
-    # Search & LLM
+    # Search & LLM (OpenAI-compatible SDK: supports Gemini, OpenAI, Ollama, etc.)
     SERPER_API_KEY: str = ""
-    LLM_PROVIDER: str = "gemini"
-    GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
-    OPENAI_API_KEY: str = ""
-    OPENAI_MODEL: str = "gpt-4o-mini"
+    LLM_API_KEY: str = ""
+    LLM_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    LLM_MODEL: str = "gemini-2.5-flash"
 
     # NMF & RAG Parameters (flow.md)
     TFIDF_MAX_FEATURES: int = 10000

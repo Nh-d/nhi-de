@@ -28,7 +28,9 @@ async def retrieve_relevant_chunks(
 
     if norm == 0.0:
         retrieval_mode = "fts_fallback"
-        rows = await _full_text_fallback(db, project_id, question, limit=settings.TOP_K_VECTOR_SEARCH)
+        rows = await _full_text_fallback(
+            db, project_id, question, limit=settings.TOP_K_VECTOR_SEARCH
+        )
     else:
         rows = await _pgvector_cosine_search(
             db, project_id, q_vec.tolist(), limit=settings.TOP_K_VECTOR_SEARCH
@@ -174,28 +176,22 @@ async def stream_research_answer(
 
     prompt = _build_synthesis_prompt(question, chunks)
 
-    # Stream from Gemini / OpenAI when API key is configured; otherwise synthesize structured preview
-    if settings.LLM_PROVIDER == "gemini" and settings.GEMINI_API_KEY:
-        from google import genai
-
-        client = genai.Client(api_key=settings.GEMINI_API_KEY)
-        response = client.models.generate_content_stream(
-            model=settings.GEMINI_MODEL,
-            contents=prompt,
-        )
-        for chunk in response:
-            if chunk.text:
-                yield {"event": "token", "data": json.dumps({"text": chunk.text})}
-    elif settings.LLM_PROVIDER == "openai" and settings.OPENAI_API_KEY:
+    # Stream via OpenAI-compatible SDK (supports Gemini, OpenAI, Ollama via LLM_BASE_URL)
+    if settings.LLM_API_KEY:
         from openai import AsyncOpenAI
 
-        client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
+        client = AsyncOpenAI(
+            api_key=settings.LLM_API_KEY,
+            base_url=settings.LLM_BASE_URL or None,
+        )
         stream = await client.chat.completions.create(
-            model=settings.OPENAI_MODEL,
+            model=settings.LLM_MODEL,
             messages=[{"role": "user", "content": prompt}],
             stream=True,
         )
         async for event in stream:
+            if not event.choices:
+                continue
             delta = event.choices[0].delta.content
             if delta:
                 yield {"event": "token", "data": json.dumps({"text": delta})}
@@ -203,7 +199,7 @@ async def stream_research_answer(
         summary_lines = [
             f"### Tổng hợp nghiên cứu ({retrieval_mode})\n\n",
             f"**Câu hỏi:** {question}\n\n",
-            "Chưa cấu hình `GEMINI_API_KEY` hoặc `OPENAI_API_KEY` trong `.env`. "
+            "Chưa cấu hình `LLM_API_KEY` trong `.env`. "
             "Dưới đây là các đoạn trích dẫn đa dạng chủ đề NMF được truy xuất:\n\n",
         ]
         for idx, c in enumerate(chunks, start=1):
