@@ -1,0 +1,8 @@
+[build-system]
+requires = ["maturin>=1.16,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "nmf_rs"
+requires-python = ">=3.14"
+dynamic = ["version"]

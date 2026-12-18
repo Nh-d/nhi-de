@@ -6,12 +6,45 @@ Backend chịu trách nhiệm:
 
 ---
 
+## ⚡ Cài đặt nhanh (1 lệnh)
+
+Yêu cầu: đã cài [`uv`](https://docs.astral.sh/uv/) và [Rust (`cargo`)](https://rustup.rs) — xem mục 1 và mục 7.1.
+
+```bash
+cd be
+make install
+```
+
+Lệnh `make install` tự động thực hiện:
+1. Tạo `.env` từ `.env.example` (nếu chưa có, **không ghi đè** `.env` đang có).
+2. Cài Python `3.14t` (no-GIL), tạo `./envs` và cài toàn bộ dependencies (`uv sync`).
+3. Build thư viện Rust `be/rust` (bản release) và cài module `nmf_rs` vào `./envs`.
+4. Kiểm tra `import nmf_rs` và xác nhận `GIL enabled: False`.
+
+Các biến tùy chọn:
+
+| Lệnh | Ý nghĩa |
+|---|---|
+| `make install` | Mặc định: dùng `uv` + build Rust |
+| `make install TOOL=venv` | Tạo env bằng `python3.14t -m venv` (cài từ `requirements.txt`) |
+| `make install TOOL=conda` | Tạo env bằng `conda` (`python-freethreading`) |
+| `make install RUST=0` | Bỏ qua bước build Rust (máy chưa cài Rust) |
+
+Từ thư mục gốc của repo có thể chạy tương đương: `make be-install` (cũng nhận `RUST=0`, `TOOL=...`).
+
+Sau đó: sửa key trong `.env` (mục 2), rồi `make migrate && make dev` (mục 4).
+
+> Các mục 2–3 bên dưới mô tả từng bước thủ công, chỉ cần đọc khi muốn tự cài hoặc gặp lỗi.
+
+---
+
 ## 1. Yêu cầu môi trường
 
 - **Python:** `3.14t` — bản **Free-Threaded (bỏ khóa GIL, PEP 703/779)**, xem `.python-version`.
   > Lưu ý: Bản `3.14` / `3.14.11` thông thường (không có hậu tố `t`) **vẫn bật GIL**. Cần dùng đúng `3.14t` (hoặc `python-freethreading=3.14` trên `conda-forge`) để tắt GIL mặc định.
 - **PostgreSQL:** `17` có cài sẵn extension `pgvector` (kết nối thuần async qua `asyncpg` + connection pooling)
 - **Redis:** `7.x` (làm broker/backend cho Celery worker)
+- **Rust:** toolchain `stable` (`cargo`, `rustc`) để build thư viện NMF `be/rust` — xem mục 7.1. Không bắt buộc nếu cài bằng `make install RUST=0`.
 
 Nếu chưa có PostgreSQL và Redis local, có thể bật nhanh từ thư mục gốc bằng Docker:
 
@@ -34,7 +67,7 @@ Chỉnh sửa các key trong `.env` nếu cần dùng Google Search & LLM:
 - `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `DB_POOL_TIMEOUT`, `DB_POOL_RECYCLE`, `DB_POOL_PRE_PING`, `DB_WORKER_POOL_SIZE`, `DB_WORKER_MAX_OVERFLOW`: Tham số connection pooling cho FastAPI và Celery worker.
 - `REDIS_URL`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`: Kết nối Redis.
 - `SERPER_API_KEY`: API Key của Serper.dev cho luồng thu thập Google Search.
-- `GEMINI_API_KEY` hoặc `OPENAI_API_KEY` & `LLM_PROVIDER`: Cấu hình LLM tổng hợp báo cáo.
+- `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`: Cấu hình LLM tổng hợp báo cáo qua OpenAI SDK (dùng được cho cả Gemini với `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, OpenAI với `https://api.openai.com/v1`, hoặc Ollama/vLLM).
 
 ---
 
@@ -55,9 +88,12 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 uv python install 3.14t
 
 # Tạo virtual env tên ./envs và cài toàn bộ packages từ pyproject.toml
-UV_PROJECT_ENVIRONMENT=envs uv sync --python 3.14t
+# --inexact: không gỡ các package cài ngoài uv.lock (vd: nmf_rs build từ Rust)
+UV_PROJECT_ENVIRONMENT=envs uv sync --inexact --python 3.14t
 # (Hoặc dùng Makefile: make install-uv)
 ```
+
+> ⚠️ `uv sync` **không có** `--inexact` sẽ **gỡ `nmf_rs`** (vì `nmf_rs` không nằm trong `uv.lock`). Nếu lỡ chạy, build lại bằng `make rust-build`.
 
 Hoặc nếu muốn tạo trực tiếp bằng `uv venv` và cài từ `requirements.txt`:
 ```bash
@@ -183,6 +219,13 @@ make test       # Chạy unit tests (pytest)
 make lint       # Kiểm tra code style (ruff check .)
 make format     # Tự động format/fix lint (ruff check --fix .)
 make help       # Xem toàn bộ các target hỗ trợ
+
+# Thư viện Rust NMF (be/rust -> import nmf_rs), xem mục 7
+make rust-build # Build release & cài nmf_rs vào ./envs (chạy lại sau mỗi lần sửa code Rust)
+make check-rust # Kiểm tra import nmf_rs & trạng thái GIL
+make rust-test  # cargo test
+make rust-wheel # Build file .whl vào rust/target/wheels/
+make rust-clean # Xóa thư mục build rust/target
 ```
 
 ### Chạy thủ công không qua Makefile (nếu đã activate `envs`)
@@ -263,7 +306,206 @@ docker run --env-file .env -p 8000:8000 nhide-be
 
 ---
 
-## 7. Cấu trúc thư mục Backend
+## 7. Thư viện NMF viết bằng Rust (`be/rust`)
+
+Thư mục `be/rust/` chứa crate Rust cài đặt thuật toán NMF tùy chỉnh. Crate được biên dịch thành **Python extension** (file `.so` / `.pyd`) bằng [PyO3](https://pyo3.rs) + [maturin](https://www.maturin.rs), sau đó `import` trực tiếp trong Python như một thư viện bình thường (nhận/trả `numpy.ndarray`).
+
+> Crate phải nằm **bên trong `be/`** vì Docker build với `context: ./be` (xem `docker-compose.yml`), thư mục ngoài `be/` sẽ không được `COPY` vào image.
+
+### 7.1. Cài đặt công cụ
+
+```bash
+# Rust toolchain (cargo, rustc)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup update stable
+
+# maturin: không cần cài global, chạy qua uvx
+uvx maturin --version
+# (Hoặc: pip install maturin trong envs)
+```
+
+### 7.2. Cấu hình crate (chỉ làm 1 lần)
+
+`be/rust/Cargo.toml`: thêm mục `[lib]` để build ra Python extension. `name` chính là tên module khi `import` trong Python:
+
+```toml
+[package]
+name = "nmf_rs"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "nmf_rs"            # Python: import nmf_rs
+crate-type = ["cdylib"]    # build ra thư viện động cho Python
+
+[dependencies]
+pyo3 = "0.30"              # pyo3 và numpy PHẢI cùng phiên bản (0.30)
+numpy = "0.30"
+ndarray = "0.17"
+```
+
+`be/rust/pyproject.toml`: khai báo maturin làm build backend:
+
+```toml
+[build-system]
+requires = ["maturin>=1.16,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "nmf_rs"
+requires-python = ">=3.14"
+dynamic = ["version"]
+```
+
+`be/rust/src/lib.rs`: module Python phải khai báo `gil_used = false`, nếu không Python 3.14t sẽ **tự bật lại GIL** khi import:
+
+```rust
+use pyo3::prelude::*;
+
+#[pymodule(gil_used = false)] // bắt buộc với Free-Threaded Python 3.14t
+mod nmf_rs {
+    use pyo3::prelude::*;
+    // #[pyfunction] fn nmf(...) { ... }
+}
+```
+
+> **Không** bật feature `abi3` của pyo3: Python free-threaded (`3.14t`) không hỗ trợ stable ABI.
+
+### 7.3. Build & cài vào `envs` (khi phát triển)
+
+Chạy từ thư mục `be/`, **sau mỗi lần sửa code Rust**:
+
+```bash
+make rust-build    # build release & cài nmf_rs vào ./envs
+make check-rust    # kiểm tra import nmf_rs, kỳ vọng: GIL enabled: False
+make rust-test     # chạy cargo test
+```
+
+(Từ thư mục gốc repo: `make be-rust`.)
+
+`make rust-build` sẽ:
+- Kiểm tra đã cài `cargo` và đã có `./envs` (nếu thiếu sẽ báo lỗi kèm hướng dẫn).
+- Chạy `maturin develop --release` với `VIRTUAL_ENV` là đường dẫn **tuyệt đối** tới `./envs` (đường dẫn tương đối gây cảnh báo `Unexpected value in sys.prefix`).
+- Dùng `uvx maturin` nếu máy có `uv`; nếu không (env tạo bằng `venv`/`conda`) thì tự `pip install maturin` vào `./envs`.
+- Luôn build `--release`: bản debug chậm hơn nhiều lần với tính toán ma trận.
+
+<details>
+<summary>Lệnh tương đương không dùng Makefile</summary>
+
+```bash
+cd rust
+VIRTUAL_ENV="$(realpath ../envs)" uvx maturin develop --release
+cd ..
+./envs/bin/python -c "import sys, nmf_rs; print(nmf_rs); print('GIL enabled:', sys._is_gil_enabled())"
+cd rust && cargo test && cd ..
+```
+
+</details>
+
+> Sau khi build lại, **khởi động lại** `make dev` / `make worker` để Python nạp bản `nmf_rs` mới.
+
+### 7.4. Build file wheel (`.whl`) để cài ở nơi khác
+
+```bash
+make rust-wheel
+# Tương đương:
+cd rust
+uvx maturin build --release --interpreter ../envs/bin/python
+# Wheel được tạo tại: rust/target/wheels/nmf_rs-0.1.0-cp314-cp314t-<platform>.whl
+cd ..
+
+uv pip install --python envs/bin/python rust/target/wheels/nmf_rs-*.whl
+```
+
+> Wheel gắn với đúng phiên bản Python (`cp314t`) và hệ điều hành lúc build. Muốn dùng trên Windows/macOS thì phải build lại trên máy đó.
+
+### 7.5. Thêm vào dependencies của Backend (tùy chọn)
+
+Để `uv sync` / `pip install` tự build và cài `nmf_rs` cùng các thư viện khác:
+
+- **`pyproject.toml`** (dùng với `uv sync`):
+  ```toml
+  [project]
+  dependencies = [
+      # ...
+      "nmf_rs",
+  ]
+
+  [tool.uv.sources]
+  nmf_rs = { path = "rust", editable = true }
+  ```
+- **`requirements.txt`** (dùng với `pip` / `conda` / `venv`, chạy từ thư mục `be/`):
+  ```text
+  ./rust
+  ```
+
+> Khi đã thêm vào dependencies, **mọi máy cài đặt Backend đều cần Rust toolchain** (mục 7.1). Nếu chưa muốn bắt buộc, hãy chỉ dùng `make rust-build` (mục 7.3).
+
+### 7.6. Sử dụng trong Python
+
+Viết wrapper trong `app/libs/customs/nmf/base.py` để dùng giống `sklearn.decomposition.NMF`:
+
+```python
+import numpy as np
+import nmf_rs
+
+
+class CustomNMF:
+    def __init__(self, n_components: int, max_iter: int = 200, tol: float = 1e-4):
+        self.n_components = n_components
+        self.max_iter = max_iter
+        self.tol = tol
+
+    def fit_transform(self, X) -> np.ndarray:
+        # TfidfVectorizer trả về sparse matrix -> chuyển sang dense float64
+        X = X.toarray() if hasattr(X, "toarray") else np.asarray(X, dtype=np.float64)
+        W, self.components_, self.reconstruction_err_ = nmf_rs.nmf(
+            X, self.n_components, self.max_iter, self.tol
+        )
+        return W
+```
+
+So sánh kết quả với sklearn bằng ví dụ có sẵn:
+
+```bash
+python -m app.libs.customs.nmf.example
+```
+
+### 7.7. Docker
+
+Image cần Rust toolchain để build crate. Thêm vào `Dockerfile` **trước** bước cài `requirements.txt`:
+
+```dockerfile
+# Cài Rust toolchain
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+# Build & cài crate Rust
+COPY rust ./rust
+RUN uv pip install --python /app/envs/bin/python ./rust
+```
+
+> Để image nhỏ hơn, có thể dùng **multi-stage build**: build wheel ở stage đầu (có Rust), stage cuối chỉ `COPY` file `.whl` và cài đặt.
+
+### 7.8. Lỗi thường gặp
+
+| Lỗi | Nguyên nhân & cách sửa |
+|---|---|
+| `package pyo3 links to the native library pyo3-python, but it conflicts...` | `pyo3` và `numpy` khác phiên bản. Đặt cả hai cùng phiên bản (vd: `0.30`). |
+| `ModuleNotFoundError: No module named 'nmf_rs'` | Chưa chạy `make rust-build`, hoặc cài nhầm vào env khác (kiểm tra `VIRTUAL_ENV`). |
+| `nmf_rs` biến mất sau khi chạy `uv sync` | `uv sync` (không có `--inexact`) gỡ package nằm ngoài `uv.lock`. Dùng `make install-uv` (đã có `--inexact`) hoặc chạy lại `make rust-build`. |
+| `make install` báo `chưa cài Rust (cargo)` | Cài Rust (mục 7.1), hoặc bỏ qua bằng `make install RUST=0`. |
+| `ImportError: dynamic module does not define module export function (PyInit_nmf_rs)` | `lib.rs` chưa có `#[pymodule]` tên `nmf_rs` (tên phải trùng `[lib] name` trong `Cargo.toml`). |
+| `GIL enabled: True` sau khi import | Thiếu `#[pymodule(gil_used = false)]` trong `lib.rs`. |
+| `RuntimeWarning: Unexpected value in sys.prefix` | Dùng đường dẫn tương đối cho `VIRTUAL_ENV`, đổi sang `$(realpath ../envs)`. |
+| `git` coi `be/rust/` là "embedded repository" | `cargo new`/`cargo init` đã tạo `.git` riêng. Xóa `be/rust/.git`; lần sau dùng `cargo new --vcs none`. |
+| Code Rust đã sửa nhưng Python vẫn chạy bản cũ | Chạy lại `make rust-build` và khởi động lại Python/uvicorn/celery. |
+
+> Thư mục build `target/` đã được ignore trong `.gitignore`. **Nên commit `Cargo.lock`** để cố định phiên bản dependency.
+
+---
+
+## 8. Cấu trúc thư mục Backend
 
 ```text
 be/
@@ -277,14 +519,19 @@ be/
 │   ├── core/                # Config (.env) & SQLAlchemy async database + connection pooling
 │   ├── models/              # ORM models tách riêng (base, project, resource, project_topic, document_chunk)
 │   ├── schemas/             # Pydantic request/response schemas
+│   ├── libs/customs/nmf/    # Wrapper Python cho NMF tùy chỉnh (CustomNMF) & ví dụ so sánh với sklearn
 │   ├── services/            # Chunker, Extractor (pypdf/Trafilatura), NMF Pipeline, Query Engine
 │   ├── workers/             # Celery app & background ingestion tasks
 │   └── main.py              # FastAPI entrypoint
+├── rust/                    # Crate Rust (PyO3 + maturin) cài đặt NMF -> Python module `nmf_rs`
+│   ├── src/lib.rs           # Khai báo #[pymodule] & các hàm export sang Python
+│   ├── Cargo.toml           # Dependencies Rust (pyo3, numpy, ndarray)
+│   └── pyproject.toml       # Cấu hình build bằng maturin
 ├── tests/                   # Unit tests cho NMF, chunking và API
 ├── .env.example             # Mẫu biến môi trường
 ├── .python-version          # 3.14t (Free-Threaded / no-GIL)
 ├── Dockerfile               # Docker image cho Backend
-├── Makefile                 # Lệnh cài đặt, chạy dev/worker, migrate, test, lint
+├── Makefile                 # make install (setup 1 lệnh), dev/worker, migrate, test, lint, rust-build
 ├── pyproject.toml           # Metadata & dependencies chuẩn uv/PEP 621
 ├── requirements.txt         # Danh sách package cho pip/conda/venv
 └── README.md                # Tài liệu hướng dẫn Backend
@@ -292,7 +539,7 @@ be/
 
 ---
 
-## 8. Kiểm tra API nhanh
+## 9. Kiểm tra API nhanh
 
 - Swagger UI: http://localhost:8000/docs
 - Health Check: http://localhost:8000/api/v1/health

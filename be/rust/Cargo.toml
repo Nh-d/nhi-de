@@ -1,0 +1,13 @@
+[package]
+name = "nmf_rs"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "nmf_rs"         # Python: import nmf_rs
+crate-type = ["cdylib"] # build ra thư viện động cho Python
+
+[dependencies]
+pyo3 = "0.30"    # pyo3 và numpy PHẢI cùng phiên bản (0.30)
+numpy = "0.30"
+ndarray = "0.17"
