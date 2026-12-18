@@ -17,7 +17,6 @@ trafilatura>=2.0.0
 httpx>=0.28.0
 python-multipart>=0.0.20
 sse-starlette>=2.2.0
-google-genai>=1.0.0
 openai>=1.60.0
 
 # Dev / Test
